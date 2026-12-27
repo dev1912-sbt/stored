@@ -1,0 +1,33 @@
+# Example deployment behind your own TLS-terminating reverse proxy.
+# Bind the published port to the proxy only (e.g. 127.0.0.1:3000:3000), not 0.0.0.0.
+# Proxy contract: pass Range/Content-Range through; do not compress or buffer /s/,
+# /api/files/content or /api/events (SSE); allow large request bodies for uploads.
+services:
+  stored:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      # Compose/Docker creates ./workspace as root-owned on first start; chown it to
+      # uid 1000 (the `node` user) or set `user: "0:0"` to match host ownership.
+      - ./workspace:/workspace
+      # Keep SQLite on a named volume, never on a host bind mount.
+      - stored-data:/data
+    environment:
+      # Pass-through from host env; both are optional.
+      - STORED_ADMIN_PASSWORD
+      - STORED_PUBLIC_URL
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  stored-data:

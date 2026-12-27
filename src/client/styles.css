@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --app-canvas: #f7f7f4;
+  --app-surface: #ffffff;
+  --app-muted: #f0f0ec;
+  --app-border: #e5e5e0;
+  --app-ink: #1e2227;
+  --app-subtle: #667085;
+  --app-accent: #4f46e5;
+  --app-accent-soft: #eef0ff;
+  --app-danger: #d64545;
+  --app-success: #1e9e6a;
+  --app-shadow-quiet: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px rgb(16 24 40 / 0.06);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --app-canvas: #121418;
+  --app-surface: #1a1d23;
+  --app-muted: #232830;
+  --app-border: #2e343e;
+  --app-ink: #e7e9ee;
+  --app-subtle: #98a1b2;
+  --app-accent: #7c83f7;
+  --app-accent-soft: #262b4d;
+  --app-danger: #f27a7a;
+  --app-success: #4cc794;
+  --app-shadow-quiet: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+@theme {
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme inline {
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-muted: var(--app-muted);
+  --color-border: var(--app-border);
+  --color-ink: var(--app-ink);
+  --color-subtle: var(--app-subtle);
+  --color-accent: var(--app-accent);
+  --color-accent-soft: var(--app-accent-soft);
+  --color-danger: var(--app-danger);
+  --color-success: var(--app-success);
+  --shadow-quiet: var(--app-shadow-quiet);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--app-ink);
+    background-color: var(--app-canvas);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes quiet-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  animation: quiet-spin 700ms linear infinite;
+}
+
+.auth-canvas {
+  background-color: var(--app-canvas);
+  background-image: radial-gradient(circle at 50% 16%, var(--app-accent-soft) 0%, transparent 58%);
+}
+
+/* Unlayered so it beats @layer utilities without !important (UI-04). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+  }
+}
