@@ -6,7 +6,7 @@
 > - Once Accepted, the body is never rewritten. To change the decision, write a new ADR that supersedes this one; the only edit allowed here is setting the status to `Superseded by NNNN`, after user approval.
 > - AI agents and implementers: never create, accept or modify an ADR on your own initiative. Propose it to the user first.
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Deciders: user (owner) asked for dark mode and approved promoting it from Maybe-later
 - Affects: PHILOSOPHY.md §Non-goals, §Maybe later, §Amendments; docs/BLUEPRINT.md §Design system, §Components (client), §Client routes, §Settings, §Deferred decisions

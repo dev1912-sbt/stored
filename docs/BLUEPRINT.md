@@ -102,7 +102,7 @@ Dependency direction: `http routes → services (auth, workspace, mutations, job
 Secure cookies are enabled when `STORED_PUBLIC_URL` is `https://…` or the request arrived over HTTPS through a trusted proxy.
 
 ### HTTP API
-All routes are session-protected unless marked public (RULES `SEC-01`). Error body: `{ "error": { "code": "…", "message": "…" } }`. Codes: `bad_request`, `unauthorized`, `password_change_required`, `forbidden`, `not_found`, `conflict`, `payload_too_large`, `rate_limited`, `unsupported_media_type`, `internal`.
+All routes are session-protected unless marked public (RULES `SEC-01`). Error body: `{ "error": { "code": "…", "message": "…" } }`. Codes: `bad_request`, `unauthorized`, `password_change_required`, `forbidden`, `not_found`, `conflict`, `payload_too_large`, `disk_full`, `rate_limited`, `unsupported_media_type`, `internal`.
 
 | Route | Auth | Purpose / contract |
 |---|---|---|
@@ -192,7 +192,7 @@ jobs(id TEXT PRIMARY KEY, type TEXT NOT NULL, path TEXT NOT NULL, destination TE
 `shares.path` is workspace-relative (`""` = root, `/` separators). Jobs are retained as active rows + last 50 terminal rows within 7 days.
 
 ## Directory structure
-Planned; nothing is scaffolded yet (M0 is a separate opt-in step).
+Scaffolded in M0 and implemented as shown.
 
 ```
 stored/
@@ -208,6 +208,7 @@ stored/
 ├── docs/
 │   ├── BLUEPRINT.md
 │   └── decisions/     # ADRs, append-only.
+├── .agents/skills/    # Repository-local skills (project-genesis, oracle-plan), tracked in git.
 ├── Dockerfile
 ├── compose.yaml       # Example deployment: port, volumes, env, healthcheck.
 ├── package.json · package-lock.json · tsconfig*.json · vite.config.ts · biome.json · vitest.config.ts
@@ -278,18 +279,18 @@ Toasts sit bottom-right, stack up to 3, auto-dismiss after 5 s (errors stay unti
 ## MVP
 Delivers goals 1–4 and the one thing (opt-in direct links).
 
-- [ ] First-run auth: starting password (`STORED_ADMIN_PASSWORD`) or temp password in startup logs; forced set-new-password screen (API blocked except `me` / `change-password` / `logout`); Argon2id hash in SQLite with DB-over-env precedence; session cookie, login throttling, logout.
-- [ ] Auth default-deny across the API; login and set-password screens.
-- [ ] File browser: breadcrumbs, list rows (name, size, modified), sort by name/size/modified, in-folder filter, empty/loading/error states, live refresh on changes.
-- [ ] URL routing: `/files/…`, `/login`, `/set-password`, `/settings`; deep links to folders and files; Back/Forward; server SPA fallback; in-app not-found views.
-- [ ] Settings page: change password (current + new + confirm, enforced server-side), about.
-- [ ] New folder, rename, move (destination dialog), copy, delete (confirm; recursive for folders).
-- [ ] Upload: drag-drop anywhere in the browser view + file picker, multi-file queue (2 concurrent), per-file progress, cancel, retry, leave warning, auto-rename on conflict.
-- [ ] Download (single file) and read-only preview modal for passive types: video/audio streaming with working seek on long files (clear fallback when a codec can't play), image viewer with zoom in/out, fit, 1:1, pan, wheel/pinch, double-click and keyboard shortcuts, PDF via the browser viewer, text up to 512 KB.
-- [ ] Share toggle on files: canonical link with copy button, "Shared" pill, unshare; public `/s/` route with raw headers, ETag, single Range, HEAD; shares follow rename/move and die on delete.
-- [ ] Server jobs: FIFO runner, persisted rows, interrupted-on-boot recovery, staging + fsync + atomic no-clobber commit through the mutation queue, SSE `job` / `files-changed` events, persistent job tray (active, recent, failed) that rehydrates after reload/reconnect.
-- [ ] Safe raw responses: allowlist inline vs attachment, nosniff, CSP sandbox, no-referrer, no-store.
-- [ ] Docker image (non-root, amd64 + arm64), `compose.yaml`, `/healthz`, startup config validation, README.
+- [x] First-run auth: starting password (`STORED_ADMIN_PASSWORD`) or temp password in startup logs; forced set-new-password screen (API blocked except `me` / `change-password` / `logout`); Argon2id hash in SQLite with DB-over-env precedence; session cookie, login throttling, logout.
+- [x] Auth default-deny across the API; login and set-password screens.
+- [x] File browser: breadcrumbs, list rows (name, size, modified), sort by name/size/modified, in-folder filter, empty/loading/error states, live refresh on changes.
+- [x] URL routing: `/files/…`, `/login`, `/set-password`, `/settings`; deep links to folders and files; Back/Forward; server SPA fallback; in-app not-found views.
+- [x] Settings page: change password (current + new + confirm, enforced server-side), about.
+- [x] New folder, rename, move (destination dialog), copy, delete (confirm; recursive for folders).
+- [x] Upload: drag-drop anywhere in the browser view + file picker, multi-file queue (2 concurrent), per-file progress, cancel, retry, leave warning, auto-rename on conflict.
+- [x] Download (single file) and read-only preview modal for passive types: video/audio streaming with working seek on long files (clear fallback when a codec can't play), image viewer with zoom in/out, fit, 1:1, pan, wheel/pinch, double-click and keyboard shortcuts, PDF via the browser viewer, text up to 512 KB.
+- [x] Share toggle on files: canonical link with copy button, "Shared" pill, unshare; public `/s/` route with raw headers, ETag, single Range, HEAD; shares follow rename/move and die on delete.
+- [x] Server jobs: FIFO runner, persisted rows, interrupted-on-boot recovery, staging + fsync + atomic no-clobber commit through the mutation queue, SSE `job` / `files-changed` events, persistent job tray (active, recent, failed) that rehydrates after reload/reconnect.
+- [x] Safe raw responses: allowlist inline vs attachment, nosniff, CSP sandbox, no-referrer, no-store.
+- [x] Docker image (non-root, amd64 + arm64), `compose.yaml`, `/healthz`, startup config validation, README.
 
 **Cut from MVP (deliberately):** multi-select and bulk actions, grid/thumbnail view, folder download as zip, share expiry → M2. Everything in PHILOSOPHY §Maybe later stays parked.
 
@@ -338,3 +339,4 @@ Delivers goals 1–4 and the one thing (opt-in direct links).
 | 2026-12-27 | Path-based client routes and deep links (`/files/…`, `/settings`, `/login`, `/set-password`), SPA fallback, Settings page with voluntary password change (moved up from M2); new components `router` and `settings` | user | 0008 |
 | 2026-12-27 | `STORED_TRUST_PROXY` accepts only IPs/CIDRs of the trusted proxy (as seen from inside the container); hop counts removed because Fastify 5 rejects them | user | — |
 | 2026-12-27 | Dark mode promoted from Maybe-later (ADR-0009): design system gains the dark token palette and the System / Light / Dark appearance setting; new client `theme` module; Settings gains Appearance; Dark theme removed from Deferred decisions | user | 0009 |
+| 2026-12-27 | Error code `disk_full` added to the API list; directory-structure note updated to scaffolded and `.agents/skills/` listed; MVP checklist ticked (code complete; proxy deploy and manual QA still pending) | user | — |
