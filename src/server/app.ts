@@ -1,4 +1,4 @@
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import fastifyCookie from "@fastify/cookie";
 import fastifyMultipart from "@fastify/multipart";
@@ -36,6 +36,28 @@ function acceptsHtml(accept: string | undefined): boolean {
   return typeof accept === "string" && accept.toLowerCase().includes("text/html");
 }
 
+export function rewriteRequestUrl(url: string, basePath: string): string {
+  if (basePath === "") return url;
+  const queryIndex = url.indexOf("?");
+  const pathname = queryIndex === -1 ? url : url.slice(0, queryIndex);
+  const query = queryIndex === -1 ? "" : url.slice(queryIndex);
+  if (pathname === basePath) return `/${query}`;
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length) + query;
+  return url;
+}
+
+export function injectIndexHtml(html: string, basePath: string, publicUrl: string | null): string {
+  const baseTag = `<base href="${basePath === "" ? "/" : `${basePath}/`}">`;
+  const json = JSON.stringify({ basePath, publicUrl }).replace(/</g, "\\u003c");
+  const configTag = `<script id="stored-config" type="application/json">${json}</script>`;
+  const withBase = html.replace(/<head[^>]*>/i, (match) => `${match}\n    ${baseTag}`);
+  const moduleScript = /<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*>/i;
+  if (moduleScript.test(withBase)) {
+    return withBase.replace(moduleScript, (match) => `${configTag}\n    ${match}`);
+  }
+  return withBase.replace(/<\/head>/i, (match) => `    ${configTag}\n  ${match}`);
+}
+
 function errorDetails(error: unknown): { statusCode?: number; message: string } {
   if (error instanceof Error) {
     const statusCode =
@@ -49,10 +71,28 @@ export async function buildApp({
   config,
   logger = false,
 }: BuildAppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger, trustProxy: config.trustProxy });
+  const basePath = config.basePath;
+  const app = Fastify({
+    logger,
+    trustProxy: config.trustProxy,
+    rewriteUrl: (req) => rewriteRequestUrl(req.url ?? "", basePath),
+  });
   const assetsDir = join(config.clientDir, "assets");
   const indexPath = join(config.clientDir, "index.html");
   const faviconPath = join(config.clientDir, "favicon.svg");
+  const indexHtml = existsSync(indexPath)
+    ? injectIndexHtml(readFileSync(indexPath, "utf8"), basePath, config.publicUrl)
+    : null;
+
+  if (basePath !== "") {
+    app.addHook("onRequest", async (request, reply) => {
+      const pathname = request.originalUrl.split("?", 1)[0] ?? "";
+      if (pathname === basePath || pathname.startsWith(`${basePath}/`) || pathname === "/healthz") {
+        return;
+      }
+      return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
+    });
+  }
 
   app.addHook("onSend", async (_request, reply, payload) => {
     reply.header("X-Content-Type-Options", "nosniff");
@@ -94,15 +134,13 @@ export async function buildApp({
       (request.method === "GET" || request.method === "HEAD") &&
       acceptsHtml(request.headers.accept) &&
       pathname !== "/healthz" &&
-      existsSync(indexPath)
+      indexHtml !== null
     ) {
       const response = reply
         .code(200)
         .type("text/html; charset=utf-8")
         .header("Cache-Control", "no-cache");
-      return request.method === "HEAD"
-        ? response.send("")
-        : response.send(createReadStream(indexPath));
+      return request.method === "HEAD" ? response.send("") : response.send(indexHtml);
     }
     return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
   });
@@ -148,7 +186,7 @@ export async function buildApp({
     db.close();
   });
 
-  if (!existsSync(indexPath)) {
+  if (indexHtml === null) {
     app.log.warn(`index.html not found in ${config.clientDir}; SPA fallback will return 404.`);
   }
 

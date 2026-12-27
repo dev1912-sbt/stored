@@ -478,6 +478,62 @@ describe("public GET|HEAD /s/…", () => {
   });
 });
 
+describe("shares under a public path prefix", () => {
+  it("builds prefixed URLs, lists them, and serves raw bytes only under the prefix", async () => {
+    const pubCtx = await createContext({
+      STORED_ADMIN_PASSWORD: STARTING,
+      STORED_PUBLIC_URL: "https://files.example/stored/",
+    });
+    try {
+      const pubApp = await startApp(pubCtx);
+      const pubCookie = await fullSessionCookie(pubApp, STARTING, PASSWORD, "/stored");
+      await mkdir(join(pubCtx.workspaceDir, "sub"), { recursive: true });
+      await writeFile(join(pubCtx.workspaceDir, "sub", "notes.txt"), "prefixed share bytes");
+
+      const created = await pubApp.inject({
+        method: "POST",
+        url: "/stored/api/shares",
+        payload: { path: "sub/notes.txt" },
+        headers: { cookie: pubCookie },
+      });
+      expect(created.statusCode).toBe(201);
+      const shareUrl = created.json().share.url as string;
+      expect(shareUrl.startsWith("https://files.example/stored/s/")).toBe(true);
+      const token = tokenFrom(created);
+      const slug = shareUrl.split("/").pop() as string;
+
+      const listed = await pubApp.inject({
+        method: "GET",
+        url: "/stored/api/files?path=sub",
+        headers: { cookie: pubCookie },
+      });
+      expect(listed.statusCode).toBe(200);
+      const entries = listed.json().entries as Array<{
+        name: string;
+        share: { url: string } | null;
+      }>;
+      expect(entries.find((entry) => entry.name === "notes.txt")?.share?.url).toBe(shareUrl);
+
+      const raw = await pubApp.inject({
+        method: "GET",
+        url: `/stored/s/${token}/${slug}`,
+      });
+      expect(raw.statusCode).toBe(200);
+      expect(raw.body).toBe("prefixed share bytes");
+      assertRawHeaders(raw);
+
+      const unprefixed = await pubApp.inject({
+        method: "GET",
+        url: `/s/${token}/${slug}`,
+        headers: { accept: "text/html" },
+      });
+      assertPlain404(unprefixed);
+    } finally {
+      await disposeContext(pubCtx);
+    }
+  });
+});
+
 describe("ShareService path sync helpers (slice D preparation)", () => {
   it("rewrites exact and descendant shares, replaces collisions and removes subtrees", () => {
     const dataDir = join(ctx.root, "sync-data");

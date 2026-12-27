@@ -1,3 +1,4 @@
+import { withBase } from "../basePath";
 import { Mark } from "./Login";
 
 export function NotFound() {
@@ -14,7 +15,7 @@ export function NotFound() {
           That page doesn't exist or isn't available here.
         </p>
         <a
-          href="/files"
+          href={withBase("/files")}
           className="mt-7 inline-flex h-11 items-center justify-center rounded-control bg-accent px-5 text-[14px] font-medium text-surface transition-opacity duration-150 hover:opacity-90"
         >
           Go to your files

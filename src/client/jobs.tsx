@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { Job, JobState } from "../shared/jobs";
+import { withBase } from "./basePath";
 import { fetchJobs } from "./filesApi";
 import { reactToJobEvent } from "./jobToasts";
 import { useToast } from "./ui/Toast";
@@ -103,7 +104,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     if (typeof EventSource === "undefined") return;
     generation.current += 1;
     let cancelled = false;
-    const source = new EventSource("/api/events");
+    const source = new EventSource(withBase("/api/events"));
 
     const onOpen = () => {
       if (cancelled) return;

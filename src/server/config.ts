@@ -9,10 +9,13 @@ export interface ServerConfig {
   dataDir: string;
   workspaceDir: string;
   publicUrl: string | null;
+  basePath: string;
   trustProxy: FastifyServerOptions["trustProxy"];
   adminPassword: string | null;
   maxUploadBytes: number | null;
 }
+
+const BASE_PATH_SEGMENT_RE = /^[A-Za-z0-9._~-]+$/;
 
 const DEFAULT_DATA_DIR = "/data";
 const DEFAULT_WORKSPACE_DIR = "/workspace";
@@ -33,18 +36,50 @@ function parseDir(value: string | undefined, fallback: string): string {
   return resolve(value === undefined || value === "" ? fallback : value);
 }
 
-function parsePublicUrl(value: string | undefined): string | null {
-  if (value === undefined || value === "") return null;
+const PUBLIC_URL_ERROR = "Invalid STORED_PUBLIC_URL: ";
+const PUBLIC_URL_FORMAT_ERROR = `${PUBLIC_URL_ERROR}expected an absolute http or https URL.`;
+const PUBLIC_URL_BACKSLASH_ERROR = `${PUBLIC_URL_ERROR}backslashes are not allowed.`;
+const PUBLIC_URL_PATH_ERROR = `${PUBLIC_URL_ERROR}path must be /-separated segments of letters, digits, ".", "_", "~" or "-" and cannot be /healthz.`;
+
+export function parsePublicUrl(value: string | undefined): {
+  publicUrl: string | null;
+  basePath: string;
+} {
+  if (value === undefined || value === "") return { publicUrl: null, basePath: "" };
+  // WHATWG URL treats "\" as "/" for http(s), while the raw path check below does not.
+  if (value.includes("\\")) throw new Error(PUBLIC_URL_BACKSLASH_ERROR);
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`Invalid STORED_PUBLIC_URL "${value}": expected an http: or https: URL.`);
+    throw new Error(PUBLIC_URL_FORMAT_ERROR);
   }
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
-    throw new Error(`Invalid STORED_PUBLIC_URL "${value}": expected an http: or https: URL.`);
+    throw new Error(PUBLIC_URL_FORMAT_ERROR);
   }
-  return url.toString().replace(/\/+$/, "");
+  if (url.username !== "" || url.password !== "") {
+    throw new Error(`${PUBLIC_URL_ERROR}credentials are not allowed.`);
+  }
+  if (url.search !== "" || url.hash !== "") {
+    throw new Error(`${PUBLIC_URL_ERROR}a query string or fragment is not allowed.`);
+  }
+  // Validate the raw path: new URL() normalizes "." and ".." segments and encodes spaces.
+  const afterAuthority = value.slice(value.indexOf("://") + 3);
+  const path = (afterAuthority.replace(/^[^/?#]*/, "").split(/[?#]/, 1)[0] ?? "").replace(
+    /\/+$/,
+    "",
+  );
+  if (path === "") return { publicUrl: url.origin, basePath: "" };
+  if (path === "/healthz") throw new Error(PUBLIC_URL_PATH_ERROR);
+  const segments = path.slice(1).split("/");
+  if (
+    !segments.every(
+      (segment) => BASE_PATH_SEGMENT_RE.test(segment) && segment !== "." && segment !== "..",
+    )
+  ) {
+    throw new Error(PUBLIC_URL_PATH_ERROR);
+  }
+  return { publicUrl: url.origin + path, basePath: path };
 }
 
 function rejectTrustProxy(value: string): never {
@@ -88,12 +123,14 @@ function parseMaxUploadBytes(value: string | undefined): number | null {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const { publicUrl, basePath } = parsePublicUrl(env.STORED_PUBLIC_URL);
   return {
     port: parsePort(env.PORT),
     clientDir: resolve(fileURLToPath(new URL("../client", import.meta.url))),
     dataDir: parseDir(env.STORED_DATA_DIR, DEFAULT_DATA_DIR),
     workspaceDir: parseDir(env.STORED_WORKSPACE_DIR, DEFAULT_WORKSPACE_DIR),
-    publicUrl: parsePublicUrl(env.STORED_PUBLIC_URL),
+    publicUrl,
+    basePath,
     trustProxy: parseTrustProxy(env.STORED_TRUST_PROXY),
     adminPassword:
       env.STORED_ADMIN_PASSWORD === undefined || env.STORED_ADMIN_PASSWORD === ""

@@ -9,6 +9,7 @@ describe("loadConfig", () => {
     expect(config.dataDir).toBe(resolve("/data"));
     expect(config.workspaceDir).toBe(resolve("/workspace"));
     expect(config.publicUrl).toBeNull();
+    expect(config.basePath).toBe("");
     expect(config.trustProxy).toBe(false);
     expect(config.adminPassword).toBeNull();
     expect(config.maxUploadBytes).toBeNull();
@@ -41,18 +42,66 @@ describe("loadConfig", () => {
     );
   });
 
-  it("parses STORED_PUBLIC_URL", () => {
-    expect(loadConfig({ STORED_PUBLIC_URL: "https://files.example.com/" }).publicUrl).toBe(
-      "https://files.example.com",
-    );
-    expect(loadConfig({ STORED_PUBLIC_URL: "http://127.0.0.1:3000///" }).publicUrl).toBe(
-      "http://127.0.0.1:3000",
-    );
+  it("parses STORED_PUBLIC_URL origin forms", () => {
+    const origin = loadConfig({ STORED_PUBLIC_URL: "https://files.example.com/" });
+    expect(origin.publicUrl).toBe("https://files.example.com");
+    expect(origin.basePath).toBe("");
+    const rootSlashes = loadConfig({ STORED_PUBLIC_URL: "http://127.0.0.1:3000///" });
+    expect(rootSlashes.publicUrl).toBe("http://127.0.0.1:3000");
+    expect(rootSlashes.basePath).toBe("");
+    expect(loadConfig({ STORED_PUBLIC_URL: "https://files.example.com" }).basePath).toBe("");
     expect(loadConfig({ STORED_PUBLIC_URL: "" }).publicUrl).toBeNull();
-    for (const value of ["ftp://example.com", "not-a-url", "https://"]) {
-      expect(() => loadConfig({ STORED_PUBLIC_URL: value }), value).toThrow(
-        /Invalid STORED_PUBLIC_URL/,
-      );
+    expect(loadConfig({ STORED_PUBLIC_URL: "" }).basePath).toBe("");
+  });
+
+  it("parses STORED_PUBLIC_URL with an optional path prefix", () => {
+    const single = loadConfig({ STORED_PUBLIC_URL: "https://example.com/stored/" });
+    expect(single.publicUrl).toBe("https://example.com/stored");
+    expect(single.basePath).toBe("/stored");
+
+    const multi = loadConfig({ STORED_PUBLIC_URL: "https://example.com/a/b_c~1.2//" });
+    expect(multi.publicUrl).toBe("https://example.com/a/b_c~1.2");
+    expect(multi.basePath).toBe("/a/b_c~1.2");
+  });
+
+  it("rejects invalid STORED_PUBLIC_URL without echoing the value", () => {
+    const cases: Array<[string, string]> = [
+      ["ftp://example.com", "expected an absolute http or https URL."],
+      ["not-a-url", "expected an absolute http or https URL."],
+      ["https://", "expected an absolute http or https URL."],
+      ["https://user:secret@example.com", "credentials are not allowed."],
+      ["https://user@example.com/stored", "credentials are not allowed."],
+      [
+        "https://example.com/stored?token=secret-value",
+        "a query string or fragment is not allowed.",
+      ],
+      ["https://example.com/stored#secret-fragment", "a query string or fragment is not allowed."],
+      ["https://example.com/healthz", "path must be /-separated segments"],
+      ["https://example.com/a//b", "path must be /-separated segments"],
+      ["https://example.com/a/./b", "path must be /-separated segments"],
+      ["https://example.com/a/../b", "path must be /-separated segments"],
+      ["https://example.com/a%20b", "path must be /-separated segments"],
+      ["https://example.com/a b", "path must be /-separated segments"],
+      ["https://example.com/a!/b", "path must be /-separated segments"],
+      ["https://example.com\\stored", "backslashes are not allowed."],
+      ["https://example.com\\..\\x", "backslashes are not allowed."],
+      ["https://example.com/stored\\x", "backslashes are not allowed."],
+    ];
+    for (const [value, message] of cases) {
+      let error: unknown;
+      try {
+        loadConfig({ STORED_PUBLIC_URL: value });
+      } catch (cause) {
+        error = cause;
+      }
+      expect(error, value).toBeInstanceOf(Error);
+      const text = (error as Error).message;
+      expect(text.startsWith("Invalid STORED_PUBLIC_URL: "), value).toBe(true);
+      expect(text, value).toContain(message);
+      expect(text, value).not.toContain(value);
+      expect(text, value).not.toContain("secret");
+      expect(text, value).not.toContain("user");
+      expect(text, value).not.toContain("token");
     }
   });
 

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
+import { withBase } from "../basePath";
 import { baseName } from "../entryValidation";
 import { formatBytes } from "../format";
 import { jobProgressPercent, jobTarget, jobVerb } from "../jobFormat";
@@ -91,7 +92,7 @@ export function AccountMenu({ onSignedOut }: { onSignedOut: () => void }) {
           className="absolute right-0 z-40 mt-2 w-48 rounded-card border border-border bg-surface p-1.5 shadow-quiet"
         >
           <a
-            href="/settings"
+            href={withBase("/settings")}
             onClick={() => close(false)}
             className="flex h-10 items-center gap-3 rounded-control px-3 text-[14px] text-ink transition-colors duration-150 hover:bg-muted"
           >
@@ -307,7 +308,7 @@ export function AppShell({
     <div className="min-h-screen bg-canvas">
       <header className="flex h-16 items-center justify-between border-b border-border bg-surface px-8">
         <div className="flex items-center gap-6">
-          <a href="/files" className="flex items-center gap-2.5">
+          <a href={withBase("/files")} className="flex items-center gap-2.5">
             <Mark className="h-7 w-7 text-accent" />
             <span className="text-[16px] font-semibold tracking-[-0.02em] text-ink">stored</span>
           </a>

@@ -27,7 +27,7 @@ export async function createContext(env: NodeJS.ProcessEnv = {}): Promise<TestCo
   await mkdir(workspaceDir, { recursive: true });
   await writeFile(
     join(clientDir, "index.html"),
-    `<!doctype html><html><head>${MARKER}</head></html>`,
+    `<!doctype html><html><head>${MARKER}<link rel="icon" href="./favicon.svg"><script type="module" src="./assets/app.js"></script></head></html>`,
   );
   await writeFile(join(clientDir, "assets", "app.js"), 'console.log("stored-asset");');
   const base = loadConfig({
@@ -80,10 +80,11 @@ export function login(
   app: FastifyInstance,
   password: string,
   headers: Record<string, string> = {},
+  prefix = "",
 ) {
   return app.inject({
     method: "POST",
-    url: "/api/auth/login",
+    url: `${prefix}/api/auth/login`,
     payload: { password },
     headers,
   });
@@ -94,13 +95,14 @@ export async function fullSessionCookie(
   app: FastifyInstance,
   startingPassword: string,
   newPassword = "session-new-password-1",
+  prefix = "",
 ): Promise<string> {
-  const auth = await login(app, startingPassword);
+  const auth = await login(app, startingPassword, {}, prefix);
   if (auth.statusCode !== 200) throw new Error(`login failed: ${auth.statusCode}`);
   const cookie = setCookieValue(auth.headers);
   const changed = await app.inject({
     method: "POST",
-    url: "/api/auth/change-password",
+    url: `${prefix}/api/auth/change-password`,
     payload: { newPassword },
     headers: { cookie },
   });

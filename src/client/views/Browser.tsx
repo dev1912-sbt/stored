@@ -31,6 +31,7 @@ import {
 import type { FileEntry, FileListing } from "../../shared/files";
 import { extensionOf, type PreviewKind, previewKindForName } from "../../shared/media";
 import { buildFolderUrl } from "../../shared/routes";
+import { withBase } from "../basePath";
 import { baseName, parentOf } from "../entryValidation";
 import { contentUrl } from "../filesUrls";
 import { formatBytes, formatModified } from "../format";
@@ -97,7 +98,7 @@ function Breadcrumbs({ segments }: { segments: readonly string[] }) {
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
       <a
-        href="/files"
+        href={withBase("/files")}
         aria-current={segments.length === 0 ? "page" : undefined}
         className="shrink-0 rounded-control px-1 py-0.5 text-[14px] text-subtle transition-colors duration-150 hover:text-ink"
       >
@@ -123,7 +124,7 @@ function Breadcrumbs({ segments }: { segments: readonly string[] }) {
               </span>
             ) : (
               <a
-                href={href}
+                href={withBase(href)}
                 title={segment}
                 className="max-w-[180px] truncate rounded-control px-1 py-0.5 text-[14px] text-subtle transition-colors duration-150 hover:text-ink"
               >
@@ -312,7 +313,7 @@ function FolderTable({
                         <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
                       </span>
                       <a
-                        href={href}
+                        href={withBase(href)}
                         title={entry.name}
                         onClick={
                           entry.kind === "file" ? (event) => onFileClick(event, href) : undefined
@@ -568,14 +569,14 @@ export function Browser({
               <div className="mt-6 flex items-center justify-center gap-3">
                 {segments.length > 1 && (
                   <a
-                    href={buildFolderUrl(segments.slice(0, -1))}
+                    href={withBase(buildFolderUrl(segments.slice(0, -1)))}
                     className="inline-flex h-10 items-center rounded-control border border-border px-4 text-[14px] font-medium text-ink transition-colors duration-150 hover:bg-muted"
                   >
                     Go to parent folder
                   </a>
                 )}
                 <a
-                  href="/files"
+                  href={withBase("/files")}
                   className="inline-flex h-10 items-center rounded-control bg-accent px-5 text-[14px] font-medium text-surface transition-opacity duration-150 hover:opacity-90"
                 >
                   Go to Files

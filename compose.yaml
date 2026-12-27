@@ -16,6 +16,8 @@ services:
       - stored-data:/data
     environment:
       # Pass-through from host env; both are optional.
+      # STORED_PUBLIC_URL may include a path prefix (e.g. https://example.com/stored);
+      # the proxy must preserve that prefix unchanged.
       - STORED_ADMIN_PASSWORD
       - STORED_PUBLIC_URL
     healthcheck:

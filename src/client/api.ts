@@ -1,5 +1,6 @@
 import type { FileEntry } from "../shared/files";
 import { ERROR_CODES } from "../shared/routes";
+import { withBase } from "./basePath";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -56,7 +57,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
 
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(withBase(path), {
       method: options.method ?? "GET",
       credentials: "same-origin",
       headers,
@@ -127,7 +128,7 @@ export function uploadFile(
     const form = new FormData();
     form.append("file", file, file.name);
 
-    xhr.open("POST", `/api/uploads?path=${encodeURIComponent(targetPath)}`);
+    xhr.open("POST", withBase(`/api/uploads?path=${encodeURIComponent(targetPath)}`));
     xhr.setRequestHeader("Accept", "application/json");
 
     xhr.upload.onprogress = (event) => {

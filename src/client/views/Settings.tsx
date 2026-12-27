@@ -1,6 +1,7 @@
 import { Loader2 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { ApiError } from "../api";
+import { getAppUrl } from "../basePath";
 import { changePassword } from "../session";
 import { type ThemePreference, useThemePreference } from "../theme";
 import { useToast } from "../ui/Toast";
@@ -209,14 +210,22 @@ export function Settings({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
       </section>
 
-      <section className="mt-6 flex items-center justify-between rounded-card border border-border bg-surface px-8 py-5 shadow-quiet">
-        <div>
-          <h3 className="text-[15px] font-semibold text-ink">About</h3>
-          <p className="mt-1 text-[13px] text-subtle">A private-by-default home for your files.</p>
+      <section className="mt-6 rounded-card border border-border bg-surface px-8 py-5 shadow-quiet">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="text-[15px] font-semibold text-ink">About</h3>
+            <p className="mt-1 text-[13px] text-subtle">
+              A private-by-default home for your files.
+            </p>
+          </div>
+          <div className="text-right text-[13px] text-subtle">
+            <span className="font-medium text-ink">stored</span>
+            <span className="ml-2">v{APP_VERSION}</span>
+          </div>
         </div>
-        <div className="text-right text-[13px] text-subtle">
-          <span className="font-medium text-ink">stored</span>
-          <span className="ml-2">v{APP_VERSION}</span>
+        <div className="mt-4 border-t border-border pt-4">
+          <span className="block text-[13px] font-medium text-subtle">App URL</span>
+          <span className="mt-1 block break-all text-[13px] text-ink">{getAppUrl()}</span>
         </div>
       </section>
     </AppShell>

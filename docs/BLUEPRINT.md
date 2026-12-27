@@ -11,7 +11,7 @@
 > Status: Accepted · Last changed: 2026-12-27
 
 ## Overview
-`stored` is one Node process in one container. Fastify serves the JSON API (`/api/*`), an SSE stream (`/api/events`), the public share route (`/s/<token>/<slug>-<6hex>.<ext>`), raw authenticated file responses and the built React SPA. Files live as plain files under `/workspace`; everything the app must remember (password hash, sessions, shares, jobs) lives in SQLite at `/data/stored.db`. Every change to the workspace tree commits through one in-process **mutation queue**. Copy, move and delete run as server-side **jobs** whose state is in SQLite and pushed to every open tab over SSE. Uploads are the one operation owned by the browser tab: each file streams in its own request to a staging area and then commits through the queue.
+`stored` is one Node process in one container. Fastify serves the JSON API (`/api/*`), an SSE stream (`/api/events`), the public share route (`/s/<token>/<slug>-<6hex>.<ext>`), raw authenticated file responses and the built React SPA. Files live as plain files under `/workspace`; everything the app must remember (password hash, sessions, shares, jobs) lives in SQLite at `/data/stored.db`. Every change to the workspace tree commits through one in-process **mutation queue**. Copy, move and delete run as server-side **jobs** whose state is in SQLite and pushed to every open tab over SSE. Uploads are the one operation owned by the browser tab: each file streams in its own request to a staging area and then commits through the queue. When `STORED_PUBLIC_URL` carries a path prefix, the whole app is mounted under that prefix: Fastify strips it before routing, a gate returns plain 404 outside it, and `/healthz` remains at the root.
 
 ```
 Browser (React SPA) ── /api/* (JSON, multipart) ──┐
@@ -40,7 +40,7 @@ Majors current at founding (December 2026); exact versions are pinned in `packag
 | Storage | `better-sqlite3` 13 (SQLite, WAL) for app state; plain filesystem for the workspace | 0002 |
 | Password hashing | Argon2id via built-in `node:crypto` (`argon2` / `argon2Sync`) | 0004 |
 | Testing / lint | Vitest 5; Biome 2 (formatter + linter) | 0002 |
-| Build / packages | npm, lockfile committed; Vite builds client → `dist/client`, tsc builds server → `dist/server` | 0002 |
+| Build / packages | npm, lockfile committed; Vite builds the client with relative asset URLs (`base: "./"`) → `dist/client`, tsc builds the server → `dist/server` | 0002 |
 | Packaging / hosting | Single Docker image (`node:26-alpine`, `USER node`, amd64 + arm64), `compose.yaml`, plain HTTP `:3000` behind the owner's TLS proxy | 0003 |
 
 Why `better-sqlite3` and not `node:sqlite`: the built-in module is still a Release Candidate in Node 26. Why built-in Argon2id and not a native package: `node:crypto` has shipped stable Argon2 since Node 24.7, so there is no native build step.
@@ -65,7 +65,8 @@ Why `better-sqlite3` and not `node:sqlite`: the built-in module is still a Relea
 | Module | Single responsibility | Depends on |
 |---|---|---|
 | `api` | Typed fetch wrappers for `/api/*`, error normalization, XHR upload helper. | — |
-| `router` | Route table, URL building/parsing (one encoded segment per name), `navigate`, `popstate`, link interception. | — |
+| `router` | Route table, URL building/parsing (one encoded segment per name), `navigate`, `popstate`, link interception; app-relative paths prefixed with the base path. | — |
+| `basePath` | Runtime base path from the server-injected `<base>` and `#stored-config`: builds/strips prefixed app URLs, resolves the effective app URL. | — |
 | `session` | Auth state: login, forced set-password, logout, `next` handling. | api, router |
 | `browser` | Folder view: breadcrumbs, filter, sort, rows, drop target, row actions. | api, dialogs, router |
 | `jobs` | Job store fed by SSE + snapshot fetch; job tray UI; refetch on reconnect and focus. | api |
@@ -95,14 +96,14 @@ Dependency direction: `http routes → services (auth, workspace, mutations, job
 | `STORED_WORKSPACE_DIR` | `/workspace` | Root of managed files. |
 | `STORED_DATA_DIR` | `/data` | SQLite database and WAL files. |
 | `STORED_ADMIN_PASSWORD` | unset | Starting password, used only while no password hash exists in the database. Ignored once a hash is stored. |
-| `STORED_PUBLIC_URL` | unset | Base URL for share links, e.g. `https://files.example.com` (falls back to the request origin). |
+| `STORED_PUBLIC_URL` | unset | Public base URL of the app: `scheme://host[:port]` with an optional path prefix, e.g. `https://files.example.com` or `https://example.com/stored`. Sets the app's mount path, share/direct links and the URL shown in Settings. Unset = served at the root; absolute URLs fall back to the request origin. Rejects credentials, query/fragment and non-canonical paths; a path cannot be `/healthz`. |
 | `STORED_TRUST_PROXY` | off | Comma-separated IPs or CIDRs of the trusted proxy as seen from inside the container (e.g. `127.0.0.1,::1` or `172.18.0.0/16`). Hop counts are not supported (Fastify 5 rejects them). Set only when the container is reachable solely through the proxy. |
 | `STORED_MAX_UPLOAD_BYTES` | unlimited | Per-file upload cap, enforced by counted streamed bytes. |
 
-Secure cookies are enabled when `STORED_PUBLIC_URL` is `https://…` or the request arrived over HTTPS through a trusted proxy.
+Secure cookies are enabled when `STORED_PUBLIC_URL` is `https://…` or the request arrived over HTTPS through a trusted proxy. Cookies stay `Path=/` and host-only even when the app is mounted under a path prefix.
 
 ### HTTP API
-All routes are session-protected unless marked public (RULES `SEC-01`). Error body: `{ "error": { "code": "…", "message": "…" } }`. Codes: `bad_request`, `unauthorized`, `password_change_required`, `forbidden`, `not_found`, `conflict`, `payload_too_large`, `disk_full`, `rate_limited`, `unsupported_media_type`, `internal`.
+All routes are session-protected unless marked public (RULES `SEC-01`). Error body: `{ "error": { "code": "…", "message": "…" } }`. Codes: `bad_request`, `unauthorized`, `password_change_required`, `forbidden`, `not_found`, `conflict`, `payload_too_large`, `disk_full`, `rate_limited`, `unsupported_media_type`, `internal`. Routes are app-relative: when the base URL has a path prefix, every route below is served only under that prefix; requests outside it get a plain 404. `GET /healthz` remains available at the root for container health checks.
 
 | Route | Auth | Purpose / contract |
 |---|---|---|
@@ -128,7 +129,7 @@ All routes are session-protected unless marked public (RULES `SEC-01`). Error bo
 Job object: `{ id, type: "copy"|"move"|"delete", path, destination, state: "queued"|"running"|"done"|"failed"|"interrupted", bytesTotal, bytesDone, error, createdAt, startedAt, finishedAt }`.
 
 ### Client routes (SPA)
-Every view is a real URL, driven by the History API (`pushState` / `popstate`) and a small hand-rolled router — no router dependency (ADR-0008). Each folder or file name is one percent-encoded path segment (`encodeURIComponent`). The server only serves `index.html` for app paths; every API call re-validates the path.
+Every view is a real URL, driven by the History API (`pushState` / `popstate`) and a small hand-rolled router — no router dependency (ADR-0008). Each folder or file name is one percent-encoded path segment (`encodeURIComponent`). The server only serves `index.html` for app paths; every API call re-validates the path. Routes are app-relative: the client prefixes them with the runtime base path (`withBase`), reads `window.location.pathname` without the prefix and navigates with the prefix. Vite builds with `base: "./"`; the server serves `index.html` with `<base href="<basePath>/">` first in `<head>` and a `#stored-config` JSON script (`{ basePath, publicUrl }`) before the module script.
 
 | URL | View |
 |---|---|
@@ -136,13 +137,13 @@ Every view is a real URL, driven by the History API (`pushState` / `popstate`) a
 | `/set-password` | Forced first-run change (only while `must_change_password`). |
 | `/files` | Root folder. |
 | `/files/<seg>/<seg>/…` | Folder listing if the path is a folder; if it is a file, its parent folder with the preview modal open on that file (symlinks/other → "Preview not available"). |
-| `/settings` | Account settings: change password, appearance (System / Light / Dark), about. |
+| `/settings` | Account settings: change password, appearance (System / Light / Dark), about (version and app URL). |
 | anything else | In-app "Page not found" view with a link to `/files`. |
 
-- **Server fallback:** `GET`/`HEAD` requests that accept `text/html`, do not start with `/api/`, `/s/` or `/healthz`, and are not an existing static asset return `index.html` (`Cache-Control: no-cache`). Hashed `/assets/*` are immutable. Unknown `/api/*` → JSON 404; unknown `/s/*` → plain 404 (never the app shell).
-- **Auth and `next`:** an unauthenticated deep link goes to `/login?next=<encoded path+query>`; while `must_change_password` is set the flow continues through `/set-password?next=…`; after success it returns to `next` only if it starts with a single `/`, else `/files`. `/` is replaced with `/files` (or `/login`).
+- **Server fallback:** `GET`/`HEAD` requests that accept `text/html`, do not start with `/api/`, `/s/` or `/healthz`, and are not an existing static asset return `index.html` (`Cache-Control: no-cache`, with the injected `<base>` and `#stored-config`). Hashed `/assets/*` are immutable. Unknown `/api/*` → JSON 404; unknown `/s/*` → plain 404 (never the app shell). All of these live under the base path when one is configured; non-prefixed paths get a plain 404.
+- **Auth and `next`:** an unauthenticated deep link goes to `/login?next=<encoded path+query>`; while `must_change_password` is set the flow continues through `/set-password?next=…`; after success it returns to `next` only if it starts with a single `/`, else `/files`. `/` is replaced with `/files` (or `/login`). `next` stays app-relative (never includes the base path).
 - **History:** opening a folder, opening a preview and opening `/settings` each push an entry. Closing a preview opened from its folder calls `history.back()`; closing a deep-linked preview replaces the URL with the folder. `popstate` re-renders the matched route, so Back/Forward walk folders, previews and settings correctly.
-- **Links are real `<a href>` elements** (folders, files, settings); the router intercepts plain left-clicks, so Ctrl/Cmd/middle-click open a new tab. Row menus and dialogs (rename, move, new folder, confirm, share) plus sort and filter are ephemeral UI state and stay out of the URL.
+- **Links are real `<a href>` elements** (folders, files, settings) prefixed with the base path; the router intercepts plain left-clicks, so Ctrl/Cmd/middle-click open a new tab. Row menus and dialogs (rename, move, new folder, confirm, share) plus sort and filter are ephemeral UI state and stay out of the URL.
 - **Resolving a file URL:** try `GET /api/files?path=<full>` (folder) → on 404 fetch the parent listing and match the name as a file → open the preview over the parent folder; if neither exists → in-app "not found" state with a link to the parent.
 
 ### Raw file response policy (share, content, download)
@@ -172,7 +173,7 @@ Every raw response carries: `Content-Length`, `Accept-Ranges: bytes`, `ETag` (op
 ### Share link format
 `{base}/s/{token}/{slug}-{6hex}.{ext}`
 
-- `base` = `STORED_PUBLIC_URL` or the request origin. `token` = 22-char base62 from 128 CSPRNG bits. `{6hex}` = first 6 hex chars of `SHA-256(token)`.
+- `base` = `STORED_PUBLIC_URL` (may include a path prefix) or the request origin. `token` = 22-char base62 from 128 CSPRNG bits. `{6hex}` = first 6 hex chars of `SHA-256(token)`.
 - `slug` = current file base name, NFKD-normalized, diacritics stripped, lowercased, runs outside `[a-z0-9]` collapsed to one `-`, trimmed, max 48 chars, empty → `file`. `ext` = lowercased `[a-z0-9]{1,10}` of the current extension, dropped otherwise.
 - Canonical link shown in the UI always reflects the current name; old links (any slug) keep working because lookup uses only the token.
 
@@ -255,12 +256,13 @@ Toasts sit bottom-right, stack up to 3, auto-dismiss after 5 s (errors stay unti
 
 **Preview modal.** Large card (up to 1100 px wide, 88 vh tall) over a dimmed backdrop. Header: file icon, name, size, Download button, close button. Body: the media area — video and audio centered on a soft dark surface with native controls; images on a neutral canvas; PDF in a full-height iframe; text in a scrollable `<pre>`. Footer, images only: a slim toolbar — zoom out, percentage, zoom in, Fit, 1:1. One modal at a time; closing it pauses media and releases the element.
 
-**Settings (`/settings`).** Top bar with breadcrumb "Settings". One card, "Account": current password (only when not in forced-change mode), new password, confirm new password, rule hint, inline errors, primary button "Update password" with spinner; success toast, fields cleared. Below it an **Appearance** row: a System / Light / Dark segmented control (follows the OS by default, persisted per browser, applied immediately). Below that a quiet "About" row (name, version). Sign out stays in the account menu.
+**Settings (`/settings`).** Top bar with breadcrumb "Settings". One card, "Account": current password (only when not in forced-change mode), new password, confirm new password, rule hint, inline errors, primary button "Update password" with spinner; success toast, fields cleared. Below it an **Appearance** row: a System / Light / Dark segmented control (follows the OS by default, persisted per browser, applied immediately). Below that a quiet "About" row (name, version, app URL — the configured base URL or the current origin). Sign out stays in the account menu.
 
 **Browsers.** Last two versions of desktop Chrome, Firefox, Edge, Safari. Comfortable from 1024 px; usable down to ~768 px; phone layout out of scope. Keyboard: all controls reachable, visible focus, Escape closes dialogs/popovers.
 
 ## Glossary
 - **Workspace** — the `/workspace` directory tree; the only files `stored` manages. Paths are workspace-relative, `/` separators, root is `""`.
+- **Base path** — optional path prefix from `STORED_PUBLIC_URL` under which the whole app is served; empty when unset.
 - **Staging dir** — `/workspace/.stored/tmp`, reserved for in-flight uploads and copies; hidden from listings, emptied at boot. `.stored` is reserved at the workspace root.
 - **Starting password** — the value of `STORED_ADMIN_PASSWORD`, accepted only while no password hash exists in the database.
 - **Temp password** — 20-char random password generated and logged once at startup when no hash exists and `STORED_ADMIN_PASSWORD` is empty; regenerated each boot until a hash is stored.
@@ -324,6 +326,7 @@ Delivers goals 1–4 and the one thing (opt-in direct links).
 | SSE broken by proxy buffering or idle timeouts | Med | `X-Accel-Buffering: no`, 20 s heartbeat, reconnect snapshot + focus refetch; test through the real proxy |
 | Browser can't decode a container or codec (HEVC `.mov`, odd `.mkv`) | Low | `<video>`/`<audio>` `error` event → plain message + Download button; test with an unsupported file |
 | SPA fallback swallows API/share 404s or serves the app shell on `/s/*` | Med | Route-precedence tests: unknown `/api/*` → JSON 404, unknown `/s/*` → plain 404, app paths and `/files/…` → `index.html` |
+| `STORED_PUBLIC_URL` path prefix misconfigured (proxy strips prefix, proxy rules match unprefixed paths) | Med | Plain 404s outside the prefix; prefix routing tests; README proxy contract; verify once under a real sub-path proxy |
 | Path escapes and mutation races (traversal, symlinks, clobbering) | High | Confinement + reserved `.stored` + serialized mutation queue + no-clobber commit; tests for traversal, symlinks and concurrent renames |
 | Crash or power loss mid-operation | Med | Staging + fsync + atomic commit; jobs become `interrupted` on boot; `.stored/tmp` emptied; delete is idempotent |
 | Docker Desktop bind-mount quirks when the host is Windows (uid 1000 permissions, speed) | Med | Verify on the real Docker host in M0; keep `/data` a named volume so SQLite never sits on a bind mount; README permission notes |
@@ -340,3 +343,4 @@ Delivers goals 1–4 and the one thing (opt-in direct links).
 | 2026-12-27 | `STORED_TRUST_PROXY` accepts only IPs/CIDRs of the trusted proxy (as seen from inside the container); hop counts removed because Fastify 5 rejects them | user | — |
 | 2026-12-27 | Dark mode promoted from Maybe-later (ADR-0009): design system gains the dark token palette and the System / Light / Dark appearance setting; new client `theme` module; Settings gains Appearance; Dark theme removed from Deferred decisions | user | 0009 |
 | 2026-12-27 | Error code `disk_full` added to the API list; directory-structure note updated to scaffolded and `.agents/skills/` listed; MVP checklist ticked (code complete; proxy deploy and manual QA still pending) | user | — |
+| 2026-12-27 | Public base URL: `STORED_PUBLIC_URL` accepts an optional path prefix (ADR-0010); server mounts everything under that prefix with `/healthz` at root; client `basePath` module + injected `<base>`/`#stored-config`; Vite relative asset base; Settings About shows the app URL; share base may include the path | user | 0010 |

@@ -1,4 +1,5 @@
 import { type AppRoute, parseAppPath } from "../shared/routes";
+import { stripBase, withBase } from "./basePath";
 
 export interface RouterState {
   pathname: string;
@@ -7,10 +8,11 @@ export interface RouterState {
 }
 
 export function currentRouterState(): RouterState {
+  const pathname = stripBase(window.location.pathname);
   return {
-    pathname: window.location.pathname,
+    pathname,
     search: window.location.search,
-    route: parseAppPath(window.location.pathname),
+    route: parseAppPath(pathname),
   };
 }
 
@@ -20,10 +22,11 @@ export function historyState(): unknown {
 
 export function navigate(url: string, options: { replace?: boolean; state?: unknown } = {}): void {
   const state = options.state ?? null;
+  const target = withBase(url);
   if (options.replace) {
-    window.history.replaceState(state, "", url);
+    window.history.replaceState(state, "", target);
   } else {
-    window.history.pushState(state, "", url);
+    window.history.pushState(state, "", target);
   }
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
@@ -55,7 +58,7 @@ export function interceptLinkClicks(onNavigate: (url: string) => void): () => vo
     const url = new URL(anchor.href, window.location.href);
     if (url.origin !== window.location.origin) return;
     event.preventDefault();
-    onNavigate(url.pathname + url.search);
+    onNavigate(stripBase(url.pathname) + url.search);
   };
   document.addEventListener("click", onClick);
   return () => document.removeEventListener("click", onClick);

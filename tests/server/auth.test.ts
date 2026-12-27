@@ -420,6 +420,68 @@ describe("CSRF / same-origin", () => {
   });
 });
 
+describe("auth under a public path prefix", () => {
+  it("sets __Host Secure Path=/ cookie and passes same-origin CSRF under the prefix", async () => {
+    const pubCtx = await createContext({
+      STORED_ADMIN_PASSWORD: STARTING,
+      STORED_PUBLIC_URL: "https://files.example/stored",
+    });
+    try {
+      const app = await startApp(pubCtx);
+      const authorized = {
+        host: "files.example",
+        origin: "https://files.example",
+      };
+      const res = await login(app, STARTING, authorized, "/stored");
+      expect(res.statusCode).toBe(200);
+      const setCookie = String(res.headers["set-cookie"]);
+      expect(setCookie).toContain("__Host-stored_session=");
+      expect(setCookie).toContain("Secure");
+      expect(setCookie).toContain("HttpOnly");
+      expect(setCookie).toContain("SameSite=Lax");
+      expect(setCookie).toContain("Path=/");
+      expect(setCookie).not.toContain("Domain=");
+      const cookie = setCookieValue(res.headers);
+
+      const crossOrigin = await app.inject({
+        method: "POST",
+        url: "/stored/api/auth/change-password",
+        payload: { newPassword: NEW_PASSWORD },
+        headers: { cookie, ...authorized, origin: "https://evil.example" },
+      });
+      expect(crossOrigin.statusCode).toBe(403);
+      expect(crossOrigin.json().error.code).toBe("forbidden");
+
+      const changed = await app.inject({
+        method: "POST",
+        url: "/stored/api/auth/change-password",
+        payload: { newPassword: NEW_PASSWORD },
+        headers: { cookie, ...authorized },
+      });
+      expect(changed.statusCode).toBe(204);
+      const session = setCookieValue(changed.headers);
+      expect(String(changed.headers["set-cookie"])).toContain("__Host-stored_session=");
+
+      const me = await app.inject({
+        method: "GET",
+        url: "/stored/api/auth/me",
+        headers: { cookie: session, ...authorized },
+      });
+      expect(me.statusCode).toBe(200);
+      expect(me.json()).toEqual({ mustChangePassword: false });
+
+      const outside = await app.inject({
+        method: "GET",
+        url: "/api/auth/me",
+        headers: { cookie: session, ...authorized },
+      });
+      expect(outside.statusCode).toBe(404);
+    } finally {
+      await disposeContext(pubCtx);
+    }
+  });
+});
+
 describe("logging hygiene", () => {
   it("never logs passwords, cookies or session ids on failed or successful logins", async () => {
     const app = await startApp(ctx);
